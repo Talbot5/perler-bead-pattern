@@ -1,0 +1,1212 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>拼豆图纸生成器 · 图片转方格图纸</title>
+<meta name="description" content="上传任意图片，自动分色成拼豆色板，生成带编号的方格图纸，可导出 PNG 图纸与 CSV 色号表。">
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC:wght@300;400;500;700;900&display=swap">
+<style>
+:root{
+  --paper:#F4EFE4;
+  --card:#FFFDF8;
+  --ink:#1E2126;
+  --muted:#7C8088;
+  --line:#E5DED0;
+  --accent:#DE5A3C;
+  --accent-soft:#FBEAE4;
+  --teal:#178C80;
+  --radius:16px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font-family:"Noto Sans SC",system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  color:var(--ink);
+  background:
+    radial-gradient(1200px 600px at 10% -5%, #FFFBF2 0%, rgba(255,251,242,0) 60%),
+    radial-gradient(900px 500px at 100% 0%, #FDF1EC 0%, rgba(253,241,236,0) 55%),
+    var(--paper);
+  background-attachment:fixed;
+  -webkit-font-smoothing:antialiased;
+  min-height:100vh;
+}
+::selection{background:var(--accent-soft)}
+
+/* ---------- 顶栏 ---------- */
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:20px 26px 12px;max-width:1280px;margin:0 auto;
+}
+.brand{display:flex;align-items:center;gap:14px}
+.beads{display:grid;grid-template-columns:repeat(2,12px);grid-template-rows:repeat(2,12px);gap:3px}
+.beads i{display:block;width:12px;height:12px;border-radius:50%;position:relative}
+.beads i::after{content:"";position:absolute;inset:4.5px;border-radius:50%;background:rgba(255,255,255,.75)}
+.beads i:nth-child(1){background:#DE5A3C}
+.beads i:nth-child(2){background:#F5A623}
+.beads i:nth-child(3){background:#57BDE8}
+.beads i:nth-child(4){background:#7CBF3F}
+h1{font-size:20px;margin:0;letter-spacing:.02em;font-weight:900}
+.sub{margin:3px 0 0;font-size:12.5px;color:var(--muted);font-weight:300}
+.top-actions{display:flex;gap:10px;flex-wrap:wrap}
+
+/* ---------- 按钮 ---------- */
+.btn{
+  border:1px solid transparent;border-radius:11px;padding:9px 16px;font-size:13.5px;
+  font-family:inherit;font-weight:500;cursor:pointer;transition:.16s;white-space:nowrap;
+  background:var(--accent);color:#fff;box-shadow:0 4px 12px rgba(222,90,60,.22);
+}
+.btn:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(222,90,60,.28)}
+.btn:active{transform:translateY(0)}
+.btn[disabled]{opacity:.45;cursor:not-allowed;transform:none;box-shadow:none}
+.btn.ghost{background:#fff;color:var(--ink);border-color:var(--line);box-shadow:none}
+.btn.ghost:hover{border-color:#D3C9B6;background:#FFFDF8;box-shadow:0 4px 12px rgba(0,0,0,.05)}
+.btn.sm{padding:6px 11px;font-size:12px;border-radius:9px}
+
+/* ---------- 布局 ---------- */
+.layout{
+  max-width:1280px;margin:0 auto;padding:8px 26px 40px;
+  display:grid;grid-template-columns:344px minmax(0,1fr);gap:20px;align-items:start;
+}
+.panel{display:flex;flex-direction:column;gap:14px}
+.card{
+  background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  padding:16px;box-shadow:0 8px 24px rgba(60,48,30,.05);
+}
+.card h2{
+  font-size:12px;letter-spacing:.12em;color:var(--muted);font-weight:700;
+  margin:0 0 12px;display:flex;align-items:center;gap:8px;
+}
+.card h2::before{content:"";width:3px;height:12px;border-radius:2px;background:var(--accent);opacity:.7}
+
+/* ---------- 上传 ---------- */
+.drop{
+  display:block;border:1.5px dashed #DCD3C2;border-radius:13px;padding:18px 14px;text-align:center;
+  background:#FBF7EE;cursor:pointer;transition:.18s;position:relative;
+}
+.drop:hover{border-color:#CDBFA9;background:#FFFCF5}
+.drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.drop .ico{display:block;margin:0 auto 8px;width:34px;height:34px;border-radius:10px;background:var(--accent-soft);
+  display:grid;place-items:center;color:var(--accent);font-size:17px;font-weight:700}
+.drop strong{display:block;font-size:14px;font-weight:500}
+.drop span{display:block;font-size:12px;color:var(--muted);margin-top:3px;line-height:1.6}
+.drop input{display:none}
+.thumb{display:none;margin-top:12px;gap:10px;align-items:center;background:#FBF7EE;border-radius:11px;padding:8px;border:1px solid var(--line)}
+.thumb img{width:52px;height:52px;object-fit:cover;border-radius:8px;background:#fff}
+.thumb .meta{font-size:12px;color:var(--muted);line-height:1.5;min-width:0}
+.thumb .meta b{display:block;color:var(--ink);font-size:12.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px}
+body.has-img .thumb{display:flex}
+
+/* ---------- 控件 ---------- */
+.row{margin-bottom:14px}
+.row:last-child{margin-bottom:0}
+.row-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:7px}
+.row-head label{font-size:13px;font-weight:500}
+.row-head .val{font-size:12.5px;color:var(--accent);font-weight:700;font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;width:100%;height:22px;background:transparent;cursor:pointer;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:3px;background:linear-gradient(90deg,#E9E2D4,#D8CFBD)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--accent);margin-top:-6px;box-shadow:0 2px 6px rgba(222,90,60,.35)}
+input[type=range]::-moz-range-track{height:4px;border-radius:3px;background:#DCD4C4}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border:none;border-radius:50%;background:var(--accent)}
+.tiny{font-size:11.5px;color:var(--muted);line-height:1.6;margin-top:5px;font-weight:300}
+
+.opt{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px dashed #EEE7DA}
+.opt:first-of-type{border-top:none;padding-top:0}
+.opt .lab{font-size:13px}
+.opt .lab i{display:block;font-style:normal;font-size:11.5px;color:var(--muted);margin-top:2px;font-weight:300}
+.switch{position:relative;width:42px;height:24px;flex:0 0 auto}
+.switch input{position:absolute;inset:0;opacity:0;cursor:pointer;margin:0;z-index:2}
+.switch .track{position:absolute;inset:0;border-radius:14px;background:#DED6C6;transition:.18s}
+.switch .track::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.18s;box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.switch input:checked + .track{background:var(--accent)}
+.switch input:checked + .track::after{transform:translateX(18px)}
+
+select{
+  font-family:inherit;font-size:13px;padding:7px 10px;border-radius:9px;border:1px solid var(--line);
+  background:#fff;color:var(--ink);cursor:pointer;
+}
+
+/* ---------- 信息条 ---------- */
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{background:#FBF7EE;border-radius:11px;padding:9px 10px;border:1px solid #F0E9DB}
+.stat .k{font-size:11px;color:var(--muted);font-weight:300}
+.stat .v{font-size:14.5px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums;color:#33363C}
+
+/* ---------- 色板 ---------- */
+.legend-list{max-height:262px;overflow:auto;display:flex;flex-direction:column;gap:5px;padding-right:4px;scrollbar-width:thin}
+.legend-list::-webkit-scrollbar{width:6px}
+.legend-list::-webkit-scrollbar-thumb{background:#DCD3C2;border-radius:3px}
+.sw-item{
+  display:grid;grid-template-columns:24px 26px 1fr auto;align-items:center;gap:8px;
+  background:transparent;border:1px solid transparent;border-radius:10px;padding:5px 7px;cursor:pointer;
+  font-family:inherit;text-align:left;transition:.14s;width:100%;
+}
+.sw-item:hover{background:#FAF5EA}
+.sw-item.on{background:var(--accent-soft);border-color:#F2C6B8}
+.sw-item .num{font-size:11.5px;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums;text-align:center}
+.sw-item .num::before{content:"#"}
+.sw-item .chip{width:26px;height:20px;border-radius:6px;border:1px solid rgba(0,0,0,.08);box-shadow:inset 0 -3px 6px rgba(0,0,0,.06)}
+.sw-item .nm{font-size:12.5px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sw-item .ct{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;font-weight:300}
+.legend-empty{font-size:12.5px;color:var(--muted);text-align:center;padding:14px 0;font-weight:300}
+
+/* 背景色行 */
+.bgline{display:flex;align-items:center;gap:8px;margin-top:6px}
+.bgsw{width:22px;height:22px;border-radius:6px;border:1px solid rgba(0,0,0,.12);display:inline-block;background:#fff}
+.bgtext{font-size:12px;color:var(--muted);font-weight:300}
+.bgtext b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+#bgRow.off{opacity:.42;pointer-events:none}
+
+/* ---------- 画布区 ---------- */
+.stage{
+  background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:0 10px 30px rgba(60,48,30,.07);overflow:hidden;display:flex;flex-direction:column;
+  min-height:min(78vh,820px);
+}
+.stage-bar{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:11px 14px;border-bottom:1px solid var(--line);background:#FFFCF5;
+}
+.stage-bar .zoom{display:flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:10px;padding:2px;background:#fff}
+.stage-bar .zoom button{border:none;background:transparent;width:26px;height:24px;border-radius:7px;cursor:pointer;font-size:15px;color:#4A4E55;line-height:1;font-family:inherit}
+.stage-bar .zoom button:hover{background:#F5EFE2}
+.stage-bar .zoom span{font-size:12px;color:var(--muted);width:38px;text-align:center;font-variant-numeric:tabular-nums}
+.spacer{flex:1}
+.canvas-wrap{
+  flex:1;overflow:auto;padding:18px;display:flex;align-items:flex-start;justify-content:center;
+  background:
+    linear-gradient(90deg,rgba(0,0,0,.025) 1px,transparent 1px) 0 0/22px 22px,
+    linear-gradient(rgba(0,0,0,.025) 1px,transparent 1px) 0 0/22px 22px,
+    #F2EDE3;
+  min-height:320px;
+}
+canvas{
+  display:block;touch-action:none;cursor:crosshair;border-radius:6px;
+  box-shadow:0 6px 22px rgba(50,40,25,.16);background:#fff;
+}
+.empty{
+  position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;
+  padding:20px;
+}
+.canvas-wrap{position:relative}
+.empty-inner{
+  text-align:center;padding:26px 24px;border-radius:14px;background:rgba(255,252,245,.9);
+  border:1px solid var(--line);backdrop-filter:blur(2px);
+}
+.empty-inner h3{margin:0 0 6px;font-size:15px;font-weight:700}
+.empty-inner p{margin:0 0 12px;font-size:12.5px;color:var(--muted);line-height:1.7;font-weight:300}
+.empty-inner .btn{pointer-events:auto}
+
+.stage-foot{
+  padding:10px 14px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);
+  display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-weight:300;background:#FFFCF5;
+}
+.stage-foot b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+
+.toast{
+  position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);
+  background:#22252A;color:#fff;font-size:13px;padding:10px 16px;border-radius:11px;
+  opacity:0;transition:.24s;pointer-events:none;z-index:50;max-width:80vw;text-align:center;line-height:1.5;
+}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+@media (max-width:960px){
+  .layout{grid-template-columns:1fr;padding:0 14px 28px}
+  .topbar{padding:16px 14px 8px;flex-wrap:wrap}
+  .panel{order:2}
+  .stage{min-height:60vh}
+  .legend-list{max-height:220px}
+  .stage-foot{font-size:11.5px}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="beads"><i></i><i></i><i></i><i></i></span>
+    <div>
+      <h1>拼豆图纸生成器</h1>
+      <p class="sub">上传图片 · 自动分色 · 导出带编号的方格图纸</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button class="btn ghost" id="btnDemo">载入示例图</button>
+    <button class="btn ghost" id="btnUnsplash" style="display:none">换一张</button>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="panel">
+    <section class="card">
+      <h2>1 · 上传图片</h2>
+      <div class="drop" id="drop" role="button" tabindex="0">
+        <div class="ico">＋</div>
+        <strong>点击选择图片</strong>
+        <span>也可以拖到这里，或直接 Ctrl + V 粘贴截图<br>支持 JPG / PNG / WebP，透明背景会留空</span>
+        <input type="file" accept="image/*" id="file">
+      </div>
+      <div class="thumb">
+        <img id="thumb" alt="">
+        <div class="meta"><b id="thumbName">图片</b><span id="thumbSize"></span></div>
+        <button class="btn ghost sm" id="btnClear">换图</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2 · 图纸参数</h2>
+      <div class="row">
+        <div class="row-head"><label for="cols">图纸宽度（格数）</label><span class="val" id="colsVal">40 格</span></div>
+        <input type="range" id="cols" min="12" max="120" step="1" value="40">
+        <div class="tiny">格数越多细节越丰富，豆子也越多；拼豆实做建议 30–60 格。</div>
+      </div>
+      <div class="row">
+        <div class="row-head"><label for="bead">豆径</label></div>
+        <select id="bead" style="width:100%">
+          <option value="2.6">2.6 mm · 迷你豆</option>
+          <option value="5" selected>5 mm · 标准豆</option>
+          <option value="10">10 mm · 大颗粒</option>
+        </select>
+      </div>
+      <div class="opt">
+        <div class="lab">自动去背景<i>白底 / 纯色底不放豆，只删与画面边缘相连的区域</i></div>
+        <div class="switch"><input type="checkbox" id="bgRemove" checked><span class="track"></span></div>
+      </div>
+      <div class="row" id="bgRow" style="padding-left:2px">
+        <div class="row-head"><label for="bgTol">背景容差</label><span class="val" id="bgTolVal">10</span></div>
+        <input type="range" id="bgTol" min="2" max="30" step="1" value="10">
+        <div class="bgline">
+          <span class="bgsw" id="bgSw"></span>
+          <span class="bgtext">识别到的背景色 <b id="bgHex">#FFFFFF</b></span>
+        </div>
+        <div class="tiny">容差越大，越接近背景色的浅色区域也会一起留空；主体内部同色块不会被误删。</div>
+      </div>
+      <div class="opt">
+        <div class="lab">抖动混色<i>用两种豆交错模拟中间色，适合照片</i></div>
+        <div class="switch"><input type="checkbox" id="dither"><span class="track"></span></div>
+      </div>
+      <div class="opt">
+        <div class="lab">显示网格线</div>
+        <div class="switch"><input type="checkbox" id="grid" checked><span class="track"></span></div>
+      </div>
+      <div class="opt">
+        <div class="lab">显示色号编号<i>图纸上每个格子标出豆子编号</i></div>
+        <div class="switch"><input type="checkbox" id="nums" checked><span class="track"></span></div>
+      </div>
+      <div class="opt">
+        <div class="lab">豆粒样式<i>预览时用圆形豆粒显示</i></div>
+        <div class="switch"><input type="checkbox" id="beadsView"><span class="track"></span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3 · 成品信息</h2>
+      <div class="stats">
+        <div class="stat"><div class="k">成品尺寸</div><div class="v" id="statSize">—</div></div>
+        <div class="stat"><div class="k">用豆数量</div><div class="v" id="statBeads">—</div></div>
+        <div class="stat"><div class="k">颜色数</div><div class="v" id="statColors">—</div></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>4 · 配色清单</h2>
+      <div class="legend-list" id="legend"></div>
+      <div class="tiny" id="legendTip">点击色块后可在地图上改色；再点同一色块取消。</div>
+    </section>
+  </aside>
+
+  <section class="stage">
+    <div class="stage-bar">
+      <div class="zoom">
+        <button id="zoomOut" title="缩小">−</button>
+        <span id="zoomVal">100%</span>
+        <button id="zoomIn" title="放大">＋</button>
+      </div>
+      <button class="btn ghost sm" id="btnUndo">撤销</button>
+      <button class="btn ghost sm" id="btnReset">还原</button>
+      <div class="spacer"></div>
+      <button class="btn" id="btnPng" disabled>导出图纸 PNG</button>
+      <button class="btn ghost" id="btnCsv" disabled>导出色号 CSV</button>
+    </div>
+    <div class="canvas-wrap" id="wrap">
+      <canvas id="cv"></canvas>
+      <div class="empty" id="empty">
+        <div class="empty-inner">
+          <h3>还没有图片</h3>
+          <p>上传一张照片或插画，几秒后就能得到<br>带色号和用豆量的拼豆图纸。</p>
+          <button class="btn" id="btnDemo2">先看示例效果</button>
+        </div>
+      </div>
+    </div>
+    <div class="stage-foot">
+      <span id="footLeft">每格 = 1 颗拼豆</span>
+      <span id="footRight">左键涂色 · 右键留空 · Ctrl+Z 撤销</span>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  'use strict';
+
+  /* ================= 色板：拼豆常用色 ================= */
+  var PALETTE_RAW = [
+    ['白','#FFFFFF'],   ['奶油','#F4E8CB'], ['浅灰','#D3D3D7'], ['灰','#9B9BA3'],
+    ['深灰','#56565D'], ['黑','#1B1B1F'], ['大红','#D22B2B'],   ['深红','#8E1F2F'],
+    ['橙','#EF7A22'],   ['亮橙','#FFA646'], ['橘黄','#F7B733'], ['黄','#FFD43B'],
+    ['柠檬黄','#F2EC5C'],['浅黄','#FBF0AE'],['草绿','#7CBF3F'], ['深绿','#1F7A3D'],
+    ['橄榄绿','#6F7B2E'],['薄荷绿','#AEE0B8'],['青绿','#12A79B'],['天蓝','#57BDE8'],
+    ['湖蓝','#1E8AC9'], ['宝蓝','#23448F'], ['藏青','#14255C'], ['淡蓝','#BBDDF3'],
+    ['紫','#7A3FA5'],   ['深紫','#492672'], ['薰衣草','#B79CDA'],['粉','#F59BC1'],
+    ['浅粉','#FAC9D6'], ['玫红','#E23C7C'], ['深玫','#7C1F40'], ['棕','#8B5A2B'],
+    ['深棕','#5A3620'], ['驼色','#C8A377'], ['浅肤色','#F7CBA9'],['肤色','#E0A57E'],
+    ['银','#A9B0B6'],   ['金','#D3AE3A'],   ['铜','#A55A28'],   ['荧光绿','#C9EA2E'],
+    ['荧光粉','#FF4FA0'],['荧光橙','#FF7A1C'],['湖绿','#5FD2D8'], ['墨绿','#0E6B63'],
+    ['石板蓝','#5B6B8E'],['黄绿','#B7CE4F'], ['灰蓝','#9BB0C6'], ['藕荷','#D6C7E2'],
+    ['虾红','#E2725B'], ['苔藓','#9AA35B']
+  ];
+
+  function hexToRgb(h){
+    h = h.replace('#','');
+    return [parseInt(h.substr(0,2),16), parseInt(h.substr(2,2),16), parseInt(h.substr(4,2),16)];
+  }
+  function lin(v){ v/=255; return v<=0.04045 ? v/12.92 : Math.pow((v+0.055)/1.055,2.4); }
+  function rgbToLab(r,g,b){
+    var R=lin(r),G=lin(g),B=lin(b);
+    var X=(R*0.4124+G*0.3576+B*0.1805)/0.95047;
+    var Y=(R*0.2126+G*0.7152+B*0.0722)/1.0;
+    var Z=(R*0.0193+G*0.1192+B*0.9505)/1.08883;
+    function f(t){ return t>0.008856 ? Math.cbrt(t) : (7.787*t + 16/116); }
+    var fx=f(X),fy=f(Y),fz=f(Z);
+    return [116*fy-16, 500*(fx-fy), 200*(fy-fz)];
+  }
+
+  var PALETTE = PALETTE_RAW.map(function(p){
+    var rgb = hexToRgb(p[1]);
+    var lab = rgbToLab(rgb[0],rgb[1],rgb[2]);
+    var lum = 0.299*rgb[0]+0.587*rgb[1]+0.114*rgb[2];
+    return { name:p[0], hex:p[1], rgb:rgb, lab:lab, light: lum>140 };
+  });
+
+  /* ================= 状态 ================= */
+  var S = {
+    src: null,        // 图片源元素
+    srcW: 0, srcH: 0,
+    cols: 40,
+    rows: 0,
+    cells: [],        // rows x cols，-1 表示留空
+    used: [],         // {p, id, count}
+    idAssign: new Map(),
+    nextId: 1,
+    dither: false,
+    removeBg: true,
+    bgTol: 10,
+    bgColor: [255,255,255],
+    showGrid: true,
+    showNums: true,
+    beadView: false,
+    beadMM: 5,
+    zoom: 1,
+    editColor: null,
+    undo: []
+  };
+
+  var els = {
+    cv: document.getElementById('cv'),
+    wrap: document.getElementById('wrap'),
+    empty: document.getElementById('empty'),
+    legend: document.getElementById('legend'),
+    legendTip: document.getElementById('legendTip'),
+    cols: document.getElementById('cols'),
+    colsVal: document.getElementById('colsVal'),
+    bead: document.getElementById('bead'),
+    dither: document.getElementById('dither'),
+    grid: document.getElementById('grid'),
+    nums: document.getElementById('nums'),
+    beadsView: document.getElementById('beadsView'),
+    statSize: document.getElementById('statSize'),
+    statBeads: document.getElementById('statBeads'),
+    statColors: document.getElementById('statColors'),
+    zoomVal: document.getElementById('zoomVal'),
+    btnPng: document.getElementById('btnPng'),
+    btnCsv: document.getElementById('btnCsv'),
+    footLeft: document.getElementById('footLeft'),
+    toast: document.getElementById('toast')
+  };
+  var ctx = els.cv.getContext('2d');
+  var toastTimer = null;
+
+  function toast(msg){
+    els.toast.textContent = msg;
+    els.toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ els.toast.classList.remove('show'); }, 2200);
+  }
+
+  /* ================= 采样 + 量化 ================= */
+  function nearestLab(lab){
+    var best = 0, bd = Infinity;
+    for(var i=0;i<PALETTE.length;i++){
+      var p = PALETTE[i].lab;
+      var dl = lab[0]-p[0], da = lab[1]-p[1], db = lab[2]-p[2];
+      var d = dl*dl*0.9 + da*da*1.15 + db*db*0.9;
+      if(d < bd){ bd = d; best = i; }
+    }
+    return best;
+  }
+  function nearestColor(r,g,b){
+    return nearestLab(rgbToLab(r,g,b));
+  }
+
+  /* ---------- 自动去背景 ---------- */
+  function detectBgColor(cr,cg,cb,cov,cols,rows){
+    var bins = {};
+    function add(i){
+      if(cov[i] < 0.5) return;
+      var r = cr[i], g = cg[i], b = cb[i];
+      var key = (r>>4) + ',' + (g>>4) + ',' + (b>>4);
+      if(!bins[key]) bins[key] = {n:0,r:0,g:0,b:0};
+      var o = bins[key];
+      o.n++; o.r += r; o.g += g; o.b += b;
+    }
+    var x, y;
+    for(x=0; x<cols; x++){
+      add(x); add((rows-1)*cols + x);
+      if(rows > 2){ add(cols + x); add((rows-2)*cols + x); }
+    }
+    for(y=0; y<rows; y++){
+      add(y*cols); add(y*cols + cols-1);
+      if(cols > 2){ add(y*cols + 1); add(y*cols + cols-2); }
+    }
+    var best = null;
+    for(var k in bins){ if(!best || bins[k].n > best.n) best = bins[k]; }
+    if(!best) return [255,255,255];
+    return [best.r/best.n, best.g/best.n, best.b/best.n];
+  }
+
+  // 从画面边缘向内漫水：只有与边缘连通、且颜色接近背景的格子才算背景
+  function buildBgMask(labs, cov, cols, rows){
+    var N = cols*rows;
+    var bg = S.bgColor;
+    var bgLab = rgbToLab(bg[0], bg[1], bg[2]);
+    var tol = S.bgTol;
+    var tol2 = tol*tol;
+    var mask = new Uint8Array(N);
+    var stack = [];
+
+    function similar(i){
+      if(cov[i] < 0.35) return true;   // 本来就是透明的
+      if(mask[i]) return true;
+      var l = labs[i];
+      var dl = l[0]-bgLab[0], da = l[1]-bgLab[1], db = l[2]-bgLab[2];
+      return (dl*dl + da*da + db*db) <= tol2;
+    }
+
+    var x, y;
+    for(x=0; x<cols; x++){
+      if(similar(x)){ mask[x] = 1; stack.push(x); }
+      var bi = (rows-1)*cols + x;
+      if(similar(bi)){ mask[bi] = 1; stack.push(bi); }
+    }
+    for(y=0; y<rows; y++){
+      var li = y*cols;
+      if(similar(li)){ mask[li] = 1; stack.push(li); }
+      var ri = y*cols + cols-1;
+      if(similar(ri)){ mask[ri] = 1; stack.push(ri); }
+    }
+
+    while(stack.length){
+      var i2 = stack.pop();
+      var cx = i2 % cols, cy = (i2 - cx) / cols;
+      var nb = [cx>0 ? i2-1 : -1, cx<cols-1 ? i2+1 : -1, cy>0 ? i2-cols : -1, cy<rows-1 ? i2+cols : -1];
+      for(var n=0; n<4; n++){
+        var j = nb[n];
+        if(j < 0 || mask[j]) continue;
+        if(similar(j)){ mask[j] = 1; stack.push(j); }
+      }
+    }
+    return mask;
+  }
+
+  function generate(){
+    if(!S.src) return;
+    var cols = S.cols;
+    var rows = Math.max(1, Math.round(cols * S.srcH / S.srcW));
+    S.rows = rows;
+
+    // 缩放采样：最长边不超过 1000，避免大图采样过慢
+    var cap = 1000;
+    var scale = Math.min(1, cap / Math.max(S.srcW, S.srcH));
+    var W = Math.max(1, Math.round(S.srcW*scale));
+    var H = Math.max(1, Math.round(S.srcH*scale));
+    var tmp = document.createElement('canvas');
+    tmp.width = W; tmp.height = H;
+    var tctx = tmp.getContext('2d');
+    tctx.fillStyle = '#ffffff';
+    tctx.fillRect(0,0,W,H);
+    tctx.imageSmoothingEnabled = true;
+    tctx.imageSmoothingQuality = 'high';
+    tctx.drawImage(S.src, 0, 0, W, H);
+    var data;
+    try { data = tctx.getImageData(0,0,W,H).data; }
+    catch(e){ toast('图片读取失败，请换一张图片'); return; }
+
+    var N = cols*rows;
+    var cr = new Float32Array(N), cg = new Float32Array(N), cb = new Float32Array(N), cov = new Float32Array(N);
+    for(var cy=0; cy<rows; cy++){
+      var y0 = Math.floor(cy*H/rows), y1 = Math.max(y0+1, Math.floor((cy+1)*H/rows));
+      for(var cx=0; cx<cols; cx++){
+        var x0 = Math.floor(cx*W/cols), x1 = Math.max(x0+1, Math.floor((cx+1)*W/cols));
+        var r=0,g=0,b=0,a=0,n=0;
+        for(var y=y0; y<y1; y++){
+          for(var x=x0; x<x1; x++){
+            var i = (y*W+x)*4;
+            var al = data[i+3]/255;
+            if(al < 0.1) continue;
+            r += data[i]*al; g += data[i+1]*al; b += data[i+2]*al;
+            a += al; n++;
+          }
+        }
+        var idx = cy*cols + cx;
+        if(a > 0){ cr[idx] = r/a; cg[idx] = g/a; cb[idx] = b/a; }
+        cov[idx] = n ? a/n : 0;
+      }
+    }
+
+    var cells = [];
+    for(var y2=0; y2<rows; y2++){
+      var row = [];
+      for(var x2=0; x2<cols; x2++) row.push(-1);
+      cells.push(row);
+    }
+
+    // 计算 Lab（量化 + 背景判断共用）
+    var labs = new Array(N);
+    var needLabs = S.removeBg || !S.dither;
+    if(needLabs){
+      for(var li=0; li<N; li++) labs[li] = rgbToLab(cr[li], cg[li], cb[li]);
+    }
+
+    // 自动去背景
+    var bgMask = null;
+    if(S.removeBg){
+      S.bgColor = detectBgColor(cr,cg,cb,cov,cols,rows);
+      updateBgUI();
+      bgMask = buildBgMask(labs, cov, cols, rows);
+    }
+
+    if(S.dither){
+      var dr = Float32Array.from(cr), dg = Float32Array.from(cg), db2 = Float32Array.from(cb);
+      for(var yy=0; yy<rows; yy++){
+        for(var xx=0; xx<cols; xx++){
+          var id2 = yy*cols+xx;
+          if(cov[id2] < 0.35){ cells[yy][xx] = -1; continue; }
+          if(bgMask && bgMask[id2]){ cells[yy][xx] = -1; continue; }
+          var pi = nearestColor(clamp(dr[id2]), clamp(dg[id2]), clamp(db2[id2]));
+          cells[yy][xx] = pi;
+          var pc = PALETTE[pi].rgb;
+          var er = dr[id2]-pc[0], eg = dg[id2]-pc[1], eb = db2[id2]-pc[2];
+          spread(dr,dg,db2,xx,yy,cols,rows,cov,er,eg,eb);
+        }
+      }
+    } else {
+      for(var y3=0; y3<rows; y3++){
+        for(var x3=0; x3<cols; x3++){
+          var id3 = y3*cols+x3;
+          if(cov[id3] < 0.35){ cells[y3][x3] = -1; continue; }
+          if(bgMask && bgMask[id3]){ cells[y3][x3] = -1; continue; }
+          cells[y3][x3] = nearestLab(labs[id3]);
+        }
+      }
+    }
+
+    S.cells = cells;
+    S.nextId = 1;
+    S.idAssign = new Map();
+    S.undo = [];
+    S.editColor = null;
+    document.body.classList.add('has-img');
+    els.empty.style.display = 'none';
+    els.btnPng.disabled = false;
+    els.btnCsv.disabled = false;
+    computeUsed();
+    render();
+    renderLegend();
+    updateInfo();
+  }
+
+  function clamp(v){ return v<0 ? 0 : (v>255 ? 255 : v); }
+
+  function spread(R,G,B,x,y,cols,rows,cov,er,eg,eb){
+    function add(xx,yy,ker,keg,keb){
+      if(xx<0||xx>=cols||yy<0||yy>=rows) return;
+      var i = yy*cols+xx;
+      if(cov[i] < 0.35) return;
+      R[i]+=er*ker; G[i]+=eg*keg; B[i]+=eb*keb;
+    }
+    add(x+1,y,7/16,7/16,7/16);
+    add(x-1,y+1,3/16,3/16,3/16);
+    add(x,y+1,5/16,5/16,5/16);
+    add(x+1,y+1,1/16,1/16,1/16);
+  }
+
+  /* ================= 配色与编号 ================= */
+  function computeUsed(){
+    var counts = new Map();
+    for(var y=0; y<S.rows; y++){
+      var row = S.cells[y];
+      for(var x=0; x<S.cols; x++){
+        var v = row[x];
+        if(v >= 0) counts.set(v, (counts.get(v)||0)+1);
+      }
+    }
+    counts.forEach(function(c, p){
+      if(!S.idAssign.has(p)) S.idAssign.set(p, S.nextId++);
+    });
+    S.used = [];
+    counts.forEach(function(c, p){
+      S.used.push({ p:p, id:S.idAssign.get(p), count:c });
+    });
+    S.used.sort(function(a,b){ return b.count - a.count; });
+  }
+
+  function totalBeads(){
+    var n = 0;
+    for(var i=0;i<S.used.length;i++) n += S.used[i].count;
+    return n;
+  }
+
+  /* ================= 绘制 ================= */
+  function drawPattern(context, cp, opt){
+    var cols = S.cols, rows = S.rows, cells = S.cells;
+    var W = cols*cp, H = rows*cp;
+    context.clearRect(0,0,W,H);
+
+    for(var y=0; y<rows; y++){
+      var row = cells[y];
+      for(var x=0; x<cols; x++){
+        var v = row[x];
+        var px = x*cp, py = y*cp;
+        if(v < 0){
+          context.fillStyle = opt.emptyColor;
+          context.fillRect(px,py,cp,cp);
+          continue;
+        }
+        var hex = PALETTE[v].hex;
+        if(opt.bead){
+          context.fillStyle = opt.blankColor;
+          context.fillRect(px,py,cp,cp);
+          var r = cp/2 - 0.6;
+          context.beginPath();
+          context.arc(px+cp/2, py+cp/2, r, 0, Math.PI*2);
+          context.fillStyle = hex;
+          context.fill();
+          if(cp >= 12){
+            context.beginPath();
+            context.arc(px+cp/2 - r*0.34, py+cp/2 - r*0.36, r*0.3, 0, Math.PI*2);
+            context.fillStyle = 'rgba(255,255,255,.3)';
+            context.fill();
+          }
+        } else {
+          context.fillStyle = hex;
+          context.fillRect(px,py,cp,cp);
+        }
+      }
+    }
+
+    if(opt.numbers && cp >= 11){
+      var fs = Math.max(7, Math.round(cp*0.46));
+      context.font = '700 ' + fs + 'px "Noto Sans SC", system-ui, sans-serif';
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      for(var y2=0; y2<rows; y2++){
+        for(var x2=0; x2<cols; x2++){
+          var v2 = cells[y2][x2];
+          if(v2 < 0) continue;
+          var id = S.idAssign.get(v2);
+          if(id == null) continue;
+          context.fillStyle = PALETTE[v2].light ? 'rgba(35,36,40,.78)' : 'rgba(255,255,255,.9)';
+          context.fillText(String(id), x2*cp + cp/2, y2*cp + cp/2 + 0.5);
+        }
+      }
+    }
+
+    if(opt.grid && cp >= 4){
+      context.strokeStyle = opt.gridColor;
+      context.lineWidth = 1;
+      context.beginPath();
+      for(var gx=0; gx<=cols; gx++){
+        var gxp = Math.round(gx*cp)+0.5;
+        context.moveTo(gxp,0); context.lineTo(gxp,H);
+      }
+      for(var gy=0; gy<=rows; gy++){
+        var gyp = Math.round(gy*cp)+0.5;
+        context.moveTo(0,gyp); context.lineTo(W,gyp);
+      }
+      context.stroke();
+    }
+  }
+
+  function render(){
+    var cv = els.cv;
+    if(!S.src){ cv.width = 0; cv.height = 0; return; }
+    var wrapW = els.wrap.clientWidth - 36;
+    if(wrapW < 120) wrapW = 120;
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    var cp = Math.floor((wrapW / S.cols) * S.zoom);
+    cp = Math.max(3, Math.min(cp, 76));
+    var w = S.cols*cp, h = S.rows*cp;
+    cv.style.width = w + 'px';
+    cv.style.height = h + 'px';
+    cv.width = Math.round(w*dpr);
+    cv.height = Math.round(h*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    drawPattern(ctx, cp, {
+      bead: S.beadView,
+      numbers: S.showNums,
+      grid: S.showGrid,
+      emptyColor: '#F0EBE1',
+      blankColor: '#FFFDF8',
+      gridColor: 'rgba(35,35,40,.16)'
+    });
+  }
+
+  function renderLegend(){
+    var html = '';
+    if(!S.used.length){
+      els.legend.innerHTML = '<div class="legend-empty">上传图片后这里会列出用到的豆色</div>';
+      return;
+    }
+    S.used.forEach(function(u){
+      var p = PALETTE[u.p];
+      html += '<button class="sw-item' + (S.editColor===u.p?' on':'') + '" data-p="' + u.p + '">' +
+        '<span class="num">' + u.id + '</span>' +
+        '<span class="chip" style="background:' + p.hex + '"></span>' +
+        '<span class="nm">' + p.name + '</span>' +
+        '<span class="ct">' + u.count + '</span>' +
+      '</button>';
+    });
+    els.legend.innerHTML = html;
+  }
+
+  function updateInfo(){
+    if(!S.src){ return; }
+    var total = totalBeads();
+    var blank = S.cols*S.rows - total;
+    var wcm = (S.cols*S.beadMM/10);
+    var hcm = (S.rows*S.beadMM/10);
+    els.statSize.textContent = wcm.toFixed(1) + '×' + hcm.toFixed(1) + ' cm';
+    els.statBeads.textContent = total.toLocaleString();
+    els.statColors.textContent = S.used.length + ' 色';
+    els.footLeft.textContent = S.cols + ' × ' + S.rows + ' 格 · 每格 1 颗 ' + S.beadMM + 'mm 拼豆 · 共 ' + total.toLocaleString() + ' 颗' +
+      (blank > 0 ? ' · 留空 ' + blank.toLocaleString() + ' 格' : '');
+    els.colsVal.textContent = S.cols + ' 格';
+    els.zoomVal.textContent = Math.round(S.zoom*100) + '%';
+  }
+
+  function updateBgUI(){
+    var b = S.bgColor;
+    var h = '#' + [0,1,2].map(function(k){
+      var v = Math.max(0, Math.min(255, Math.round(b[k])));
+      return ('0' + v.toString(16)).slice(-2);
+    }).join('');
+    document.getElementById('bgSw').style.background = h;
+    document.getElementById('bgHex').textContent = h.toUpperCase();
+    document.getElementById('bgRow').classList.toggle('off', !S.removeBg);
+  }
+
+  /* ================= 图片载入 ================= */
+  function loadFile(file){
+    if(!file || !/image/.test(file.type)){ toast('请选择图片文件'); return; }
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function(){
+      setImage(img, file.name, (file.size/1024).toFixed(0) + ' KB');
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = function(){ toast('图片加载失败，换一张试试'); URL.revokeObjectURL(url); };
+    img.src = url;
+  }
+
+  function setImage(el, name, sizeText){
+    S.src = el;
+    S.srcW = el.naturalWidth || el.width;
+    S.srcH = el.naturalHeight || el.height;
+    var thumb = document.getElementById('thumb');
+    try{
+      var tc = document.createElement('canvas');
+      tc.width = 104; tc.height = 104;
+      var tg = tc.getContext('2d');
+      tg.fillStyle = '#fff'; tg.fillRect(0,0,104,104);
+      var sc = Math.min(104/S.srcW, 104/S.srcH);
+      var tw = S.srcW*sc, th = S.srcH*sc;
+      tg.drawImage(el, (104-tw)/2, (104-th)/2, tw, th);
+      thumb.src = tc.toDataURL('image/jpeg', 0.86);
+    }catch(err){ thumb.src = ''; }
+    document.getElementById('thumbName').textContent = name || '图片';
+    document.getElementById('thumbSize').textContent = (S.srcW + ' × ' + S.srcH + ' px') + (sizeText ? ' · ' + sizeText : '');
+    generate();
+  }
+
+  function makeDemo(){
+    var c = document.createElement('canvas');
+    c.width = 560; c.height = 420;
+    var g = c.getContext('2d');
+    var sky = g.createLinearGradient(0,0,0,420);
+    sky.addColorStop(0,'#A9DCEF'); sky.addColorStop(0.5,'#DCEFE9'); sky.addColorStop(1,'#F6EFC9');
+    g.fillStyle = sky; g.fillRect(0,0,560,420);
+
+    g.fillStyle = '#FFCB52';
+    g.beginPath(); g.arc(430,96,58,0,Math.PI*2); g.fill();
+    g.fillStyle = 'rgba(255,225,150,.55)';
+    g.beginPath(); g.arc(430,96,82,0,Math.PI*2); g.fill();
+
+    // 云
+    g.fillStyle = 'rgba(255,255,255,.85)';
+    [[90,80,52],[130,74,38],[160,92,30],[70,96,30]].forEach(function(p){
+      g.beginPath(); g.arc(p[0],p[1],p[2],0,Math.PI*2); g.fill();
+    });
+
+    // 远山
+    g.fillStyle = '#8FB6AE';
+    g.beginPath(); g.moveTo(-30,320); g.lineTo(150,120); g.lineTo(330,320); g.closePath(); g.fill();
+    g.fillStyle = '#5D948C';
+    g.beginPath(); g.moveTo(180,320); g.lineTo(350,160); g.lineTo(560,320); g.closePath(); g.fill();
+    // 雪顶
+    g.fillStyle = '#F3F6F3';
+    g.beginPath(); g.moveTo(150,120); g.lineTo(196,196); g.lineTo(150,182); g.lineTo(112,196); g.closePath(); g.fill();
+
+    // 草地
+    g.fillStyle = '#8CC152'; g.fillRect(0,306,560,114);
+    g.fillStyle = '#6EA83C'; g.fillRect(0,342,560,78);
+    // 树
+    g.fillStyle = '#6B4A2B'; g.fillRect(474,268,14,60);
+    g.fillStyle = '#2F7A46';
+    g.beginPath(); g.arc(481,262,44,0,Math.PI*2); g.fill();
+    g.beginPath(); g.arc(451,282,30,0,Math.PI*2); g.fill();
+    g.beginPath(); g.arc(511,284,28,0,Math.PI*2); g.fill();
+
+    // 小路
+    g.fillStyle = '#D8C79A';
+    g.beginPath(); g.moveTo(250,420); g.lineTo(320,420); g.lineTo(400,306); g.lineTo(372,306); g.closePath(); g.fill();
+
+    setImage(c, '示例图 · 山谷风景', '程序绘制');
+  }
+
+  /* ================= 交互：上传 ================= */
+  var drop = document.getElementById('drop');
+  var fileInput = document.getElementById('file');
+  drop.addEventListener('click', function(e){
+    if(e.target === fileInput) return;
+    fileInput.click();
+  });
+  drop.addEventListener('keydown', function(e){
+    if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); fileInput.click(); }
+  });
+  drop.addEventListener('dragover', function(e){ e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', function(){ drop.classList.remove('over'); });
+  drop.addEventListener('drop', function(e){
+    e.preventDefault(); drop.classList.remove('over');
+    var f = e.dataTransfer.files && e.dataTransfer.files[0];
+    loadFile(f);
+  });
+  fileInput.addEventListener('change', function(){
+    if(fileInput.files && fileInput.files[0]) loadFile(fileInput.files[0]);
+    fileInput.value = '';
+  });
+  document.addEventListener('paste', function(e){
+    var items = (e.clipboardData || {}).items || [];
+    for(var i=0;i<items.length;i++){
+      if(items[i].type.indexOf('image') === 0){
+        loadFile(items[i].getAsFile());
+        return;
+      }
+    }
+  });
+
+  document.getElementById('btnDemo').addEventListener('click', function(){ makeDemo(); toast('已载入示例图'); });
+  document.getElementById('btnDemo2').addEventListener('click', function(){ makeDemo(); toast('已载入示例图'); });
+  document.getElementById('btnClear').addEventListener('click', function(){
+    document.getElementById('thumb').src = '';
+    document.body.classList.remove('has-img');
+    fileInput.click();
+  });
+
+  /* ================= 交互：参数 ================= */
+  els.cols.addEventListener('input', function(){
+    var v = parseInt(els.cols.value,10) || 40;
+    els.colsVal.textContent = v + ' 格';
+    clearTimeout(els.cols._t);
+    els.cols._t = setTimeout(function(){ S.cols = v; if(S.src) generate(); }, 130);
+  });
+  els.bead.addEventListener('change', function(){
+    S.beadMM = parseFloat(els.bead.value);
+    updateInfo();
+  });
+  els.dither.addEventListener('change', function(){
+    S.dither = els.dither.checked;
+    if(S.src) generate();
+  });
+  document.getElementById('bgRemove').addEventListener('change', function(){
+    S.removeBg = this.checked;
+    updateBgUI();
+    if(S.src) generate();
+  });
+  var bgTolEl = document.getElementById('bgTol');
+  bgTolEl.addEventListener('input', function(){
+    S.bgTol = parseInt(bgTolEl.value, 10);
+    document.getElementById('bgTolVal').textContent = S.bgTol;
+    clearTimeout(bgTolEl._t);
+    bgTolEl._t = setTimeout(function(){ if(S.src) generate(); }, 160);
+  });
+  els.grid.addEventListener('change', function(){ S.showGrid = els.grid.checked; render(); });
+  els.nums.addEventListener('change', function(){ S.showNums = els.nums.checked; render(); });
+  els.beadsView.addEventListener('change', function(){ S.beadView = els.beadsView.checked; render(); });
+
+  /* ================= 交互：缩放 ================= */
+  function setZoom(z){
+    S.zoom = Math.max(0.4, Math.min(3, Math.round(z*10)/10));
+    els.zoomVal.textContent = Math.round(S.zoom*100) + '%';
+    render();
+  }
+  document.getElementById('zoomIn').addEventListener('click', function(){ setZoom(S.zoom + 0.2); });
+  document.getElementById('zoomOut').addEventListener('click', function(){ setZoom(S.zoom - 0.2); });
+  els.zoomVal.addEventListener('click', function(){ setZoom(1); });
+
+  /* ================= 交互：涂色 ================= */
+  function pushUndo(){
+    S.undo.push({ cells: S.cells.map(function(r){ return r.slice(); }), ids: new Map(S.idAssign), next: S.nextId });
+    if(S.undo.length > 40) S.undo.shift();
+  }
+  function undo(){
+    if(!S.undo.length){ toast('没有可撤销的操作'); return; }
+    var st = S.undo.pop();
+    S.cells = st.cells; S.idAssign = st.ids; S.nextId = st.next;
+    S.editColor = null;
+    computeUsed(); render(); renderLegend(); updateInfo();
+  }
+  function refreshAfterEdit(){
+    computeUsed(); render(); renderLegend(); updateInfo();
+  }
+
+  function cellFromEvent(e){
+    var rect = els.cv.getBoundingClientRect();
+    var x = Math.floor((e.clientX - rect.left) / (rect.width / S.cols));
+    var y = Math.floor((e.clientY - rect.top) / (rect.height / S.rows));
+    if(x<0||y<0||x>=S.cols||y>=S.rows) return null;
+    return {x:x, y:y};
+  }
+
+  var painting = false;
+  els.cv.addEventListener('contextmenu', function(e){ e.preventDefault(); });
+  els.cv.addEventListener('pointerdown', function(e){
+    if(!S.src) return;
+    var c = cellFromEvent(e);
+    if(!c) return;
+    if(e.button === 2){
+      pushUndo();
+      S.cells[c.y][c.x] = -1;
+      refreshAfterEdit();
+      return;
+    }
+    if(S.editColor === null){
+      var v = S.cells[c.y][c.x];
+      if(v >= 0){
+        setEditColor(v);
+        toast('已取色：' + PALETTE[v].name + '，再点格子就能涂色');
+      }
+      return;
+    }
+    painting = true;
+    els.cv.setPointerCapture && els.cv.setPointerCapture(e.pointerId);
+    if(S.cells[c.y][c.x] !== S.editColor){
+      pushUndo();
+      S.cells[c.y][c.x] = S.editColor;
+      refreshAfterEdit();
+    }
+  });
+  els.cv.addEventListener('pointermove', function(e){
+    if(!painting) return;
+    var c = cellFromEvent(e);
+    if(!c) return;
+    if(S.cells[c.y][c.x] !== S.editColor){
+      S.cells[c.y][c.x] = S.editColor;
+      refreshAfterEdit();
+    }
+  });
+  window.addEventListener('pointerup', function(){ painting = false; });
+
+  function setEditColor(p){
+    S.editColor = (S.editColor === p) ? null : p;
+    renderLegend();
+    els.legendTip.textContent = S.editColor === null
+      ? '点击色块后可在地图上改色；再点同一色块取消。'
+      : '正在用「' + PALETTE[p].name + '」涂色，点格子即可上色，再点同一色块退出。';
+  }
+  els.legend.addEventListener('click', function(e){
+    var btn = e.target.closest ? e.target.closest('.sw-item') : null;
+    if(!btn) return;
+    setEditColor(parseInt(btn.getAttribute('data-p'),10));
+  });
+
+  document.getElementById('btnUndo').addEventListener('click', undo);
+  document.addEventListener('keydown', function(e){
+    if((e.ctrlKey||e.metaKey) && e.key.toLowerCase() === 'z'){ e.preventDefault(); undo(); }
+  });
+  document.getElementById('btnReset').addEventListener('click', function(){
+    if(!S.src) return;
+    S.editColor = null;
+    generate();
+    toast('已还原为自动分色结果');
+  });
+
+  /* ================= 导出 PNG ================= */
+  function exportPNG(){
+    if(!S.src) return;
+    var cp = 26, pad = 30;
+    var cols = S.cols, rows = S.rows;
+    var pw = cols*cp, ph = rows*cp;
+    var titleH = 78;
+
+    var legendItemW = 138, legendItemH = 34;
+    var legendCols = Math.max(2, Math.floor(pw / legendItemW));
+    var legendRows = Math.ceil(S.used.length / legendCols);
+    var legendBlockH = S.used.length ? (legendRows*legendItemH + 40) : 0;
+
+    var W = pw + pad*2;
+    var H = titleH + ph + legendBlockH + 52;
+
+    var c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    var g = c.getContext('2d');
+    g.fillStyle = '#FFFDF8';
+    g.fillRect(0,0,W,H);
+
+    // 标题
+    g.fillStyle = '#1E2126';
+    g.font = '900 26px "Noto Sans SC", system-ui, sans-serif';
+    g.textBaseline = 'alphabetic';
+    g.fillText('拼豆图纸', pad, 44);
+    var legendRight = '配色 ' + S.used.length + ' 种 · 用豆 ' + totalBeads().toLocaleString() + ' 颗';
+    g.font = '400 14px "Noto Sans SC", system-ui, sans-serif';
+    g.fillStyle = '#7C8088';
+    g.textAlign = 'right';
+    g.fillText(legendRight, W - pad, 42);
+    g.textAlign = 'left';
+    g.fillText(cols + ' × ' + rows + ' 格 · 每格 1 颗 ' + S.beadMM + 'mm 豆 · 成品约 ' +
+      (cols*S.beadMM/10).toFixed(1) + ' × ' + (rows*S.beadMM/10).toFixed(1) + ' cm', pad, 66);
+
+    // 图案
+    g.save();
+    g.translate(pad, titleH);
+    g.strokeStyle = '#DCD3C2';
+    g.lineWidth = 1;
+    g.strokeRect(-1,-1,pw+2,ph+2);
+    drawPattern(g, cp, {
+      bead: false,
+      numbers: S.showNums,
+      grid: S.showGrid,
+      emptyColor: '#ffffff',
+      blankColor: '#ffffff',
+      gridColor: 'rgba(30,32,36,.22)'
+    });
+    g.restore();
+
+    // 配色表
+    if(S.used.length){
+      var ly = titleH + ph + 34;
+      g.fillStyle = '#1E2126';
+      g.font = '700 15px "Noto Sans SC", system-ui, sans-serif';
+      g.fillText('配色表', pad, ly);
+      g.strokeStyle = '#EEE7DA';
+      g.beginPath(); g.moveTo(pad + 62, ly - 5); g.lineTo(W - pad, ly - 5); g.stroke();
+
+      for(var i=0; i<S.used.length; i++){
+        var u = S.used[i];
+        var p = PALETTE[u.p];
+        var cx = pad + (i % legendCols)*legendItemW;
+        var ry = ly + 14 + Math.floor(i / legendCols)*legendItemH;
+        // 色块
+        g.fillStyle = p.hex;
+        g.fillRect(cx, ry, 20, 20);
+        g.strokeStyle = 'rgba(0,0,0,.12)';
+        g.strokeRect(cx+0.5, ry+0.5, 19, 19);
+        // 编号
+        g.fillStyle = '#7C8088';
+        g.font = '700 12px "Noto Sans SC", system-ui, sans-serif';
+        g.fillText('#' + u.id, cx + 27, ry + 15);
+        // 名称 + 数量
+        g.fillStyle = '#1E2126';
+        g.font = '400 12.5px "Noto Sans SC", system-ui, sans-serif';
+        g.fillText(p.name, cx + 56, ry + 15);
+        g.fillStyle = '#9AA0A8';
+        g.font = '300 11.5px "Noto Sans SC", system-ui, sans-serif';
+        g.textAlign = 'right';
+        g.fillText(u.count + ' 颗', cx + legendItemW - 12, ry + 15);
+        g.textAlign = 'left';
+      }
+    }
+
+    // 页脚
+    g.fillStyle = '#A7A39A';
+    g.font = '300 11.5px "Noto Sans SC", system-ui, sans-serif';
+    g.fillText('数字 = 色号，按配色表取豆；空白格不填豆。', pad, H - 20);
+
+    c.toBlob(function(blob){
+      download(blob, '拼豆图纸_' + cols + 'x' + rows + '.png');
+      toast('图纸已导出');
+    }, 'image/png');
+  }
+
+  /* ================= 导出 CSV ================= */
+  function exportCSV(){
+    if(!S.src) return;
+    var lines = [];
+    lines.push('拼豆图纸,' + S.cols + '列x' + S.rows + '行,豆径' + S.beadMM + 'mm,共' + totalBeads() + '颗,' + S.used.length + '色');
+    lines.push('编号矩阵（0 = 不填豆）');
+    for(var y=0; y<S.rows; y++){
+      var arr = [];
+      for(var x=0; x<S.cols; x++){
+        var v = S.cells[y][x];
+        arr.push(v < 0 ? 0 : S.idAssign.get(v));
+      }
+      lines.push(arr.join(','));
+    }
+    lines.push('');
+    lines.push('编号,颜色,色值,数量');
+    S.used.forEach(function(u){
+      lines.push(u.id + ',' + PALETTE[u.p].name + ',' + PALETTE[u.p].hex + ',' + u.count);
+    });
+    var blob = new Blob(['\ufeff' + lines.join('\r\n')], {type:'text/csv;charset=utf-8'});
+    download(blob, '拼豆色号_' + S.cols + 'x' + S.rows + '.csv');
+    toast('色号表已导出');
+  }
+
+  function download(blob, name){
+    var a = document.createElement('a');
+    var url = URL.createObjectURL(blob);
+    a.href = url; a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(url); }, 800);
+  }
+
+  els.btnPng.addEventListener('click', exportPNG);
+  els.btnCsv.addEventListener('click', exportCSV);
+
+  /* ================= 自适应 ================= */
+  var rt = null;
+  window.addEventListener('resize', function(){
+    clearTimeout(rt);
+    rt = setTimeout(function(){ if(S.src) render(); }, 160);
+  });
+
+  if(!S.src) els.empty.style.display = 'grid';
+  updateBgUI();
+
+})();
+</script>
+</body>
+</html>
